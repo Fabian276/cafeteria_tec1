@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import {
+  cancelOrderItem,
   canTransition,
   createOrder,
   getOrder,
@@ -151,6 +152,97 @@ describe("estados", () => {
     await setOrderStatus(db, id, "cancelado");
     await expect(setOrderStatus(db, id, "cancelado")).rejects.toThrow(OrderError);
     expect((await productByName("Torta de jamón")).stock).toBe(torta.stock);
+  });
+});
+
+describe("tamaños", () => {
+  const SIZES = JSON.stringify([
+    { name: "Chico", priceCents: 3000 },
+    { name: "Grande", priceCents: 4500 },
+  ]);
+
+  it("cobra el precio del tamaño elegido y comparte el stock entre tamaños", async () => {
+    const latte = await productByName("Latte");
+    await run(db, "UPDATE products SET sizes = ?, stock = 10 WHERE id = ?", [SIZES, latte.id]);
+    const id = await createOrder(
+      db,
+      userId,
+      [
+        { productId: latte.id, quantity: 1, size: "Chico" },
+        { productId: latte.id, quantity: 2, size: "Grande" },
+      ],
+      "",
+    );
+    const { order, items } = (await getOrder(db, id))!;
+    expect(order.total_cents).toBe(3000 + 2 * 4500);
+    expect(items.map((i) => i.size)).toEqual(["Chico", "Grande"]);
+    expect((await productByName("Latte")).stock).toBe(7);
+    // al cancelar, devuelve las 3 piezas (no solo una por producto)
+    await setOrderStatus(db, id, "cancelado");
+    expect((await productByName("Latte")).stock).toBe(10);
+  });
+
+  it("rechaza un tamaño que no existe o que falta", async () => {
+    const latte = await productByName("Latte");
+    await run(db, "UPDATE products SET sizes = ? WHERE id = ?", [SIZES, latte.id]);
+    await expect(createOrder(db, userId, [{ productId: latte.id, quantity: 1 }], "")).rejects.toThrow(OrderError);
+    await expect(
+      createOrder(db, userId, [{ productId: latte.id, quantity: 1, size: "Gigante" }], ""),
+    ).rejects.toThrow(OrderError);
+    const cafe = await productByName("Café americano");
+    await expect(
+      createOrder(db, userId, [{ productId: cafe.id, quantity: 1, size: "Chico" }], ""),
+    ).rejects.toThrow(OrderError);
+  });
+});
+
+describe("cancelar snacks", () => {
+  it("el snack se cancela aunque el pedido ya esté en preparación; la comida preparada no", async () => {
+    const brownie = await productByName("Brownie");
+    const torta = await productByName("Torta de jamón");
+    const id = await createOrder(
+      db,
+      userId,
+      [
+        { productId: brownie.id, quantity: 2 },
+        { productId: torta.id, quantity: 1 },
+      ],
+      "",
+    );
+    await setOrderStatus(db, id, "preparando");
+    const { items } = (await getOrder(db, id))!;
+    const brownieItem = items.find((i) => i.name === "Brownie")!;
+    const tortaItem = items.find((i) => i.name === "Torta de jamón")!;
+
+    await expect(cancelOrderItem(db, userId, id, tortaItem.id)).rejects.toThrow(OrderError);
+    await cancelOrderItem(db, userId, id, brownieItem.id);
+
+    const after = (await getOrder(db, id))!;
+    expect(after.order.status).toBe("preparando");
+    expect(after.order.total_cents).toBe(torta.price_cents);
+    expect((await productByName("Brownie")).stock).toBe(brownie.stock);
+    // no se cancela dos veces
+    await expect(cancelOrderItem(db, userId, id, brownieItem.id)).rejects.toThrow(OrderError);
+  });
+
+  it("si se cancelan todos los artículos, el pedido queda cancelado", async () => {
+    const brownie = await productByName("Brownie");
+    const id = await createOrder(db, userId, [{ productId: brownie.id, quantity: 1 }], "");
+    await setOrderStatus(db, id, "preparando");
+    await cancelOrderItem(db, userId, id, (await getOrder(db, id))!.items[0].id);
+    expect((await getOrder(db, id))!.order.status).toBe("cancelado");
+    expect((await productByName("Brownie")).stock).toBe(brownie.stock);
+  });
+
+  it("no deja cancelar pedidos ajenos ni ya entregados", async () => {
+    const brownie = await productByName("Brownie");
+    const id = await createOrder(db, userId, [{ productId: brownie.id, quantity: 1 }], "");
+    const itemId = (await getOrder(db, id))!.items[0].id;
+    await expect(cancelOrderItem(db, userId + 1, id, itemId)).rejects.toThrow(OrderError);
+    await setOrderStatus(db, id, "preparando");
+    await setOrderStatus(db, id, "listo");
+    await setOrderStatus(db, id, "entregado");
+    await expect(cancelOrderItem(db, userId, id, itemId)).rejects.toThrow(OrderError);
   });
 });
 

@@ -73,8 +73,11 @@ async function Report({ searchParams }: { searchParams: PageProps<"/admin/report
             </thead>
             <tbody>
               {top.map((t) => (
-                <tr key={t.name} className="border-t border-border">
-                  <td className="py-2">{t.name}</td>
+                <tr key={`${t.name}|${t.size}`} className="border-t border-border">
+                  <td className="py-2">
+                    {t.name}
+                    {t.size && ` (${t.size})`}
+                  </td>
                   <td className="py-2 text-right">{t.units}</td>
                   <td className="py-2 text-right">{formatMXN(t.revenue)}</td>
                 </tr>

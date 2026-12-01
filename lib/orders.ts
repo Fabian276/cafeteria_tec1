@@ -1,9 +1,10 @@
+import { parseSizes } from "./sizes";
 import { all, one, run, transaction, type Db, type Pool } from "./sql";
 import type { OrderStatus } from "./validation";
 
 export class OrderError extends Error {}
 
-export type CartLine = { productId: number; quantity: number };
+export type CartLine = { productId: number; quantity: number; size?: string };
 
 export type OrderRow = {
   id: number;
@@ -24,6 +25,9 @@ export type OrderItemRow = {
   name: string;
   unit_price_cents: number;
   quantity: number;
+  size: string; // "" = tamaño unico
+  cancelable: number;
+  cancelled: number;
 };
 
 export const NEXT_STATUS: Record<OrderStatus, OrderStatus[]> = {
@@ -38,12 +42,19 @@ export function canTransition(from: OrderStatus, to: OrderStatus): boolean {
   return NEXT_STATUS[from].includes(to);
 }
 
+// pedido en curso: todavia no se entrega ni se cancela
+export function isActive(status: OrderStatus): boolean {
+  return status === "pendiente" || status === "preparando" || status === "listo";
+}
+
 type ProductRow = {
   id: number;
   name: string;
   price_cents: number;
   stock: number | null;
   available: number;
+  sizes: string | null;
+  cancelable: number;
 };
 
 export async function createOrder(
@@ -52,16 +63,20 @@ export async function createOrder(
   lines: CartLine[],
   notes: string,
 ): Promise<number> {
-  // junta lineas repetidas del mismo producto
-  const quantities = new Map<number, number>();
-  for (const l of lines) quantities.set(l.productId, (quantities.get(l.productId) ?? 0) + l.quantity);
-  const ids = [...quantities.keys()];
+  // junta lineas repetidas del mismo producto y tamaño
+  const merged = new Map<string, Required<CartLine>>();
+  for (const { productId, quantity, size = "" } of lines) {
+    const key = `${productId}|${size}`;
+    merged.set(key, { productId, size, quantity: (merged.get(key)?.quantity ?? 0) + quantity });
+  }
+  const wanted = [...merged.values()];
+  const ids = [...new Set(wanted.map((l) => l.productId))];
 
   return transaction(pool, async (conn) => {
     // una sola consulta, ordenada por id para evitar bloqueos cruzados
     const products = await all<ProductRow>(
       conn,
-      "SELECT id, name, price_cents, stock, available FROM products WHERE id IN (?) ORDER BY id FOR UPDATE",
+      "SELECT id, name, price_cents, stock, available, sizes, cancelable FROM products WHERE id IN (?) ORDER BY id FOR UPDATE",
       [ids],
     );
     if (products.length !== ids.length || products.some((p) => !p.available)) {
@@ -69,21 +84,30 @@ export async function createOrder(
     }
 
     let total = 0;
-    const resolved: { id: number; name: string; price: number; qty: number }[] = [];
+    const resolved: { id: number; name: string; price: number; qty: number; size: string; cancelable: number }[] = [];
 
     for (const p of products) {
-      const qty = quantities.get(p.id)!;
-      if (qty > 20) throw new OrderError(`Máximo 20 piezas de ${p.name}.`);
+      const sizes = parseSizes(p.sizes);
+      let units = 0; // el stock es del producto, sumando todos sus tamaños
+      for (const { size, quantity } of wanted.filter((l) => l.productId === p.id)) {
+        if (quantity > 20) throw new OrderError(`Máximo 20 piezas de ${p.name}.`);
+        const chosen = sizes.find((s) => s.name === size);
+        if (sizes.length > 0 ? !chosen : size !== "") {
+          throw new OrderError(`Cambiaron los tamaños de ${p.name}: quítalo del carrito y agrégalo otra vez.`);
+        }
+        const price = chosen?.priceCents ?? p.price_cents;
+        units += quantity;
+        total += price * quantity;
+        resolved.push({ id: p.id, name: p.name, price, qty: quantity, size, cancelable: p.cancelable });
+      }
       if (p.stock !== null) {
-        if (p.stock < qty) {
+        if (p.stock < units) {
           throw new OrderError(
             p.stock === 0 ? `${p.name} está agotado.` : `Solo quedan ${p.stock} de ${p.name}.`,
           );
         }
-        await run(conn, "UPDATE products SET stock = stock - ? WHERE id = ?", [qty, p.id]);
+        await run(conn, "UPDATE products SET stock = stock - ? WHERE id = ?", [units, p.id]);
       }
-      total += p.price_cents * qty;
-      resolved.push({ id: p.id, name: p.name, price: p.price_cents, qty });
     }
 
     const { insertId } = await run(conn, "INSERT INTO orders (user_id, total_cents, notes) VALUES (?, ?, ?)", [
@@ -94,8 +118,8 @@ export async function createOrder(
     for (const r of resolved) {
       await run(
         conn,
-        "INSERT INTO order_items (order_id, product_id, name, unit_price_cents, quantity) VALUES (?, ?, ?, ?, ?)",
-        [insertId, r.id, r.name, r.price, r.qty],
+        "INSERT INTO order_items (order_id, product_id, name, unit_price_cents, quantity, size, cancelable) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [insertId, r.id, r.name, r.price, r.qty, r.size, r.cancelable],
       );
     }
     return insertId;
@@ -113,15 +137,56 @@ export async function setOrderStatus(pool: Pool, orderId: number, to: OrderStatu
       throw new OrderError(`No se puede pasar de "${order.status}" a "${to}".`);
     }
     if (to === "cancelado") {
+      // se suma por producto (puede venir en varios tamaños) y sin lo ya cancelado
       await run(
         conn,
-        `UPDATE products p JOIN order_items i ON i.product_id = p.id
-         SET p.stock = p.stock + i.quantity
-         WHERE i.order_id = ? AND p.stock IS NOT NULL`,
+        `UPDATE products p JOIN (
+           SELECT product_id, SUM(quantity) AS units FROM order_items
+           WHERE order_id = ? AND cancelled = 0 GROUP BY product_id
+         ) i ON i.product_id = p.id
+         SET p.stock = p.stock + i.units
+         WHERE p.stock IS NOT NULL`,
         [orderId],
       );
     }
     await run(conn, "UPDATE orders SET status = ?, updated_at = UTC_TIMESTAMP() WHERE id = ?", [to, orderId]);
+  });
+}
+
+// el cliente quita un articulo sin preparacion, aunque el pedido ya este aceptado
+export async function cancelOrderItem(pool: Pool, userId: number, orderId: number, itemId: number): Promise<void> {
+  await transaction(pool, async (conn) => {
+    const order = await one<{ status: OrderStatus; user_id: number }>(
+      conn,
+      "SELECT status, user_id FROM orders WHERE id = ? FOR UPDATE",
+      [orderId],
+    );
+    if (!order || order.user_id !== userId) throw new OrderError("El pedido no existe.");
+    if (!isActive(order.status)) throw new OrderError("Este pedido ya no se puede cambiar.");
+    const item = await one<OrderItemRow>(
+      conn,
+      "SELECT * FROM order_items WHERE id = ? AND order_id = ? FOR UPDATE",
+      [itemId, orderId],
+    );
+    if (!item || item.cancelled) throw new OrderError("Ese producto ya no está en el pedido.");
+    if (!item.cancelable) throw new OrderError("Los productos preparados ya no se pueden cancelar.");
+
+    await run(conn, "UPDATE products SET stock = stock + ? WHERE id = ? AND stock IS NOT NULL", [
+      item.quantity,
+      item.product_id,
+    ]);
+    await run(conn, "UPDATE order_items SET cancelled = 1 WHERE id = ?", [itemId]);
+    const left = await one<{ n: number }>(
+      conn,
+      "SELECT COUNT(*) AS n FROM order_items WHERE order_id = ? AND cancelled = 0",
+      [orderId],
+    );
+    // sin articulos, el pedido completo queda cancelado
+    await run(
+      conn,
+      "UPDATE orders SET total_cents = total_cents - ?, status = ?, updated_at = UTC_TIMESTAMP() WHERE id = ?",
+      [item.quantity * item.unit_price_cents, left!.n === 0 ? "cancelado" : order.status, orderId],
+    );
   });
 }
 
@@ -165,12 +230,12 @@ export async function salesReport(db: Db, days = 7) {
        FROM orders WHERE status = 'entregado' AND created_at >= UTC_TIMESTAMP() - INTERVAL ? DAY`,
       [d],
     ),
-    all<{ name: string; units: number; revenue: number }>(
+    all<{ name: string; size: string; units: number; revenue: number }>(
       db,
-      `SELECT i.name, SUM(i.quantity) AS units, SUM(i.quantity * i.unit_price_cents) AS revenue
+      `SELECT i.name, i.size, SUM(i.quantity) AS units, SUM(i.quantity * i.unit_price_cents) AS revenue
        FROM order_items i JOIN orders o ON o.id = i.order_id
-       WHERE o.status = 'entregado' AND o.created_at >= UTC_TIMESTAMP() - INTERVAL ? DAY
-       GROUP BY i.product_id, i.name ORDER BY units DESC LIMIT 10`,
+       WHERE o.status = 'entregado' AND i.cancelled = 0 AND o.created_at >= UTC_TIMESTAMP() - INTERVAL ? DAY
+       GROUP BY i.product_id, i.name, i.size ORDER BY units DESC LIMIT 10`,
       [d],
     ),
     all<{ day: string; orders: number; revenue: number }>(

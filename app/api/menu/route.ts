@@ -13,6 +13,8 @@ export async function GET() {
       name: p.name,
       description: p.description,
       priceCents: p.price_cents,
+      sizes: p.sizes,
+      cancelable: p.cancelable === 1,
       emoji: p.emoji,
       imageUrl: productImageUrl(p),
       soldOut: isSoldOut(p),

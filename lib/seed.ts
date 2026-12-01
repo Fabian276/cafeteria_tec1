@@ -49,8 +49,9 @@ export async function seed(pool: Pool): Promise<void> {
         for (const [name, desc, price, emoji, stock] of cat.items) {
           await run(
             conn,
-            "INSERT INTO products (category_id, name, description, price_cents, emoji, stock) VALUES (?, ?, ?, ?, ?, ?)",
-            [insertId, name, desc, price, emoji, stock],
+            "INSERT INTO products (category_id, name, description, price_cents, emoji, stock, cancelable) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            // los snacks no se preparan, se pueden cancelar
+            [insertId, name, desc, price, emoji, stock, cat.category === "Postres y snacks" ? 1 : 0],
           );
         }
       }

@@ -41,8 +41,10 @@ async function Board() {
               </div>
               <ul className="text-sm">
                 {items.map((i) => (
-                  <li key={i.id}>
+                  <li key={i.id} className={i.cancelled ? "text-danger line-through" : undefined}>
                     {i.quantity} × {i.name}
+                    {i.size && ` (${i.size})`}
+                    {i.cancelled === 1 && " · cancelado"}
                   </li>
                 ))}
               </ul>

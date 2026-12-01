@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 
 export type CartItem = {
   productId: number;
+  size: string; // "" = tamaño unico
   name: string;
   emoji: string;
   priceCents: number;
@@ -21,7 +22,9 @@ function read(): CartItem[] {
     const raw = localStorage.getItem(KEY);
     if (raw === cache.raw) return cache.items;
     const parsed = raw ? (JSON.parse(raw) as CartItem[]) : EMPTY;
-    cache = { raw, items: Array.isArray(parsed) ? parsed : EMPTY };
+    // carritos guardados antes de los tamaños no traen "size"
+    const items = Array.isArray(parsed) ? parsed.map((i) => ({ ...i, size: i.size ?? "" })) : EMPTY;
+    cache = { raw, items };
     return cache.items;
   } catch {
     return EMPTY;
@@ -55,26 +58,24 @@ export function useCart() {
   };
 }
 
+// la misma bebida en otro tamaño es otra linea del carrito
+const same = (a: { productId: number; size: string }, b: { productId: number; size: string }) =>
+  a.productId === b.productId && a.size === b.size;
+
 export function addToCart(item: Omit<CartItem, "quantity">) {
   const items = read();
-  const found = items.find((i) => i.productId === item.productId);
-  if (found) {
-    write(
-      items.map((i) =>
-        i.productId === item.productId
-          ? { ...i, ...item, quantity: Math.min(i.quantity + 1, item.maxQty) }
-          : i,
-      ),
-    );
+  if (items.some((i) => same(i, item))) {
+    write(items.map((i) => (same(i, item) ? { ...i, ...item, quantity: Math.min(i.quantity + 1, item.maxQty) } : i)));
   } else {
     write([...items, { ...item, quantity: 1 }]);
   }
 }
 
-export function setQuantity(productId: number, quantity: number) {
+export function setQuantity(productId: number, size: string, quantity: number) {
   const items = read();
-  if (quantity <= 0) return write(items.filter((i) => i.productId !== productId));
-  write(items.map((i) => (i.productId === productId ? { ...i, quantity: Math.min(quantity, i.maxQty) } : i)));
+  const line = { productId, size };
+  if (quantity <= 0) return write(items.filter((i) => !same(i, line)));
+  write(items.map((i) => (same(i, line) ? { ...i, quantity: Math.min(quantity, i.maxQty) } : i)));
 }
 
 export function clearCart() {

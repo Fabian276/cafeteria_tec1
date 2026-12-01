@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { getDb } from "@/lib/db";
 import { getCurrentUser, requireRole } from "@/lib/auth";
 import {
+  cancelOrderItem,
   canTransition,
   createOrder,
   getOrder,
@@ -17,7 +18,7 @@ export type PlaceOrderState = { error?: string } | undefined;
 
 // del cliente solo llegan id y cantidad, el precio sale de la bd
 export async function placeOrderAction(
-  lines: { productId: number; quantity: number }[],
+  lines: { productId: number; quantity: number; size?: string }[],
   notes: string,
 ): Promise<PlaceOrderState> {
   const user = await getCurrentUser();
@@ -51,6 +52,21 @@ export async function cancelMyOrderAction(formData: FormData): Promise<void> {
     await setOrderStatus(db, id, "cancelado");
   } catch (e) {
     if (!(e instanceof OrderError)) throw e; // ya lo estaban preparando
+  }
+  revalidatePath("/", "layout");
+}
+
+// articulos sin preparacion (snacks) se cancelan aunque ya este aceptado
+export async function cancelOrderItemAction(formData: FormData): Promise<void> {
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+  const orderId = Number(formData.get("orderId"));
+  const itemId = Number(formData.get("itemId"));
+  if (!Number.isInteger(orderId) || !Number.isInteger(itemId)) return;
+  try {
+    await cancelOrderItem(await getDb(), user.id, orderId, itemId);
+  } catch (e) {
+    if (!(e instanceof OrderError)) throw e; // ya se entrego o ya estaba cancelado
   }
   revalidatePath("/", "layout");
 }

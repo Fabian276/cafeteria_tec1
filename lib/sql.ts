@@ -105,6 +105,8 @@ export const SCHEMA: string[] = [
     available TINYINT(1) NOT NULL DEFAULT 1,
     image_data MEDIUMTEXT NULL,
     image_at INT UNSIGNED NULL,
+    sizes TEXT NULL,
+    cancelable TINYINT(1) NOT NULL DEFAULT 0,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     KEY idx_products_category (category_id),
     CONSTRAINT fk_products_category FOREIGN KEY (category_id) REFERENCES categories(id)
@@ -129,6 +131,9 @@ export const SCHEMA: string[] = [
     name VARCHAR(80) NOT NULL,
     unit_price_cents INT UNSIGNED NOT NULL,
     quantity INT UNSIGNED NOT NULL,
+    size VARCHAR(20) NOT NULL DEFAULT '',
+    cancelable TINYINT(1) NOT NULL DEFAULT 0,
+    cancelled TINYINT(1) NOT NULL DEFAULT 0,
     KEY idx_items_order (order_id),
     CONSTRAINT fk_items_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
     CONSTRAINT fk_items_product FOREIGN KEY (product_id) REFERENCES products(id)
@@ -136,25 +141,39 @@ export const SCHEMA: string[] = [
 ];
 
 // columnas agregadas despues de la primera version: se crean si la tabla ya existia
-const PRODUCT_COLUMNS: [string, string][] = [
-  ["image_data", "MEDIUMTEXT NULL"],
-  ["image_at", "INT UNSIGNED NULL"],
+// el cuarto valor es un SQL que corre una sola vez, justo al crear la columna
+const ADDED_COLUMNS: [table: string, column: string, definition: string, backfill?: string][] = [
+  ["products", "image_data", "MEDIUMTEXT NULL"],
+  ["products", "image_at", "INT UNSIGNED NULL"],
+  ["products", "sizes", "TEXT NULL"],
+  [
+    "products",
+    "cancelable",
+    "TINYINT(1) NOT NULL DEFAULT 0",
+    // los snacks que ya existian no requieren preparacion
+    "UPDATE products SET cancelable = 1 WHERE category_id IN (SELECT id FROM categories WHERE name = 'Postres y snacks')",
+  ],
+  ["order_items", "size", "VARCHAR(20) NOT NULL DEFAULT ''"],
+  ["order_items", "cancelable", "TINYINT(1) NOT NULL DEFAULT 0"],
+  ["order_items", "cancelled", "TINYINT(1) NOT NULL DEFAULT 0"],
 ];
 
 export async function ensureSchema(pool: Pool): Promise<void> {
   for (const stmt of SCHEMA) await pool.query(stmt);
-  for (const [column, definition] of PRODUCT_COLUMNS) {
+  for (const [table, column, definition, backfill] of ADDED_COLUMNS) {
     const [rows] = await pool.query(
-      "SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'products' AND COLUMN_NAME = ?",
-      [column],
+      "SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?",
+      [table, column],
     );
     if (Number((rows as { n: number }[])[0].n) > 0) continue;
     try {
-      await pool.query(`ALTER TABLE products ADD COLUMN ${column} ${definition}`);
+      await pool.query(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
     } catch (e) {
       // otra instancia la creo al mismo tiempo (error 1060: columna duplicada)
       if ((e as { errno?: number }).errno !== 1060) throw e;
+      continue;
     }
+    if (backfill) await pool.query(backfill);
   }
 }
 

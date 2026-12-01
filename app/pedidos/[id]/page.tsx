@@ -4,12 +4,12 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { getOrder } from "@/lib/orders";
+import { getOrder, isActive } from "@/lib/orders";
 import { formatMXN } from "@/lib/money";
 import { StatusBadge } from "@/components/status-badge";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { ClearCart } from "@/components/clear-cart";
-import { cancelMyOrderAction } from "@/app/actions/orders";
+import { cancelMyOrderAction, cancelOrderItemAction } from "@/app/actions/orders";
 
 export const metadata: Metadata = { title: "Pedido" };
 
@@ -38,7 +38,7 @@ async function OrderDetail({
   // pedido ajeno se trata como si no existiera
   if (!found || (found.order.user_id !== user.id && user.role === "student")) notFound();
   const { order, items } = found;
-  const active = ["pendiente", "preparando", "listo"].includes(order.status);
+  const active = isActive(order.status);
 
   return (
     <>
@@ -56,11 +56,30 @@ async function OrderDetail({
       <div className="card grid gap-3">
         <ul className="divide-y divide-border">
           {items.map((i) => (
-            <li key={i.id} className="flex justify-between py-2">
-              <span>
+            <li key={i.id} className="flex items-center justify-between gap-3 py-2">
+              <span className={i.cancelled ? "text-muted line-through" : undefined}>
                 {i.quantity} × {i.name}
+                {i.size && ` (${i.size})`}
               </span>
-              <span>{formatMXN(i.quantity * i.unit_price_cents)}</span>
+              <span className="flex items-center gap-3">
+                {i.cancelled ? (
+                  <span className="text-sm text-danger">Cancelado</span>
+                ) : (
+                  <>
+                    <span>{formatMXN(i.quantity * i.unit_price_cents)}</span>
+                    {/* snacks: se cancelan aunque el pedido ya este aceptado */}
+                    {i.cancelable === 1 && active && order.user_id === user.id && (
+                      <form action={cancelOrderItemAction}>
+                        <input type="hidden" name="orderId" value={order.id} />
+                        <input type="hidden" name="itemId" value={i.id} />
+                        <button className="btn-danger" aria-label={`Cancelar ${i.name}`}>
+                          Cancelar
+                        </button>
+                      </form>
+                    )}
+                  </>
+                )}
+              </span>
             </li>
           ))}
         </ul>

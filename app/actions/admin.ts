@@ -5,6 +5,7 @@ import { getDb } from "@/lib/db";
 import { requireRole } from "@/lib/auth";
 import { parsePriceToCents } from "@/lib/money";
 import { one, run } from "@/lib/sql";
+import { readSizes } from "@/lib/sizes";
 import { parseImageData, productSchema } from "@/lib/validation";
 import type { FormState } from "./auth";
 
@@ -17,12 +18,23 @@ function parseProduct(formData: FormData) {
     stock: String(formData.get("stock") ?? ""),
   });
   if (!parsed.success) return { error: parsed.error.issues[0].message } as const;
-  const price = parsePriceToCents(String(formData.get("price") ?? ""));
+  // varios tamaños: el precio base es el mas barato; tamaño unico: el campo precio
+  let price: number | null;
+  let sizes: string | null = null;
+  if (formData.get("sizeMode") === "varios") {
+    const s = readSizes(formData.getAll("sizeName").map(String), formData.getAll("sizePrice").map(String));
+    if (!s.ok) return { error: s.error } as const;
+    price = Math.min(...s.sizes.map((x) => x.priceCents));
+    sizes = JSON.stringify(s.sizes);
+  } else {
+    price = parsePriceToCents(String(formData.get("price") ?? ""));
+  }
   if (price === null) return { error: "Precio no válido." } as const;
   const img = parseImageData(formData.get("imageData"));
   if (!img.ok) return { error: img.error } as const;
   const removeImage = formData.get("removeImage") === "1";
-  return { data: parsed.data, price, image: img.value, removeImage } as const;
+  const cancelable = formData.get("cancelable") === "1" ? 1 : 0;
+  return { data: parsed.data, price, sizes, cancelable, image: img.value, removeImage } as const;
 }
 
 const nowSeconds = () => Math.floor(Date.now() / 1000);
@@ -37,7 +49,7 @@ export async function createProductAction(_: FormState, formData: FormData): Pro
   }
   await run(
     db,
-    "INSERT INTO products (category_id, name, description, price_cents, emoji, stock, image_data, image_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO products (category_id, name, description, price_cents, emoji, stock, sizes, cancelable, image_data, image_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     [
       r.data.categoryId,
       r.data.name,
@@ -45,6 +57,8 @@ export async function createProductAction(_: FormState, formData: FormData): Pro
       r.price,
       r.data.emoji,
       r.data.stock,
+      r.sizes,
+      r.cancelable,
       r.image,
       r.image ? nowSeconds() : null,
     ],
@@ -69,8 +83,19 @@ export async function updateProductAction(formData: FormData): Promise<void> {
   }
   await run(
     await getDb(),
-    `UPDATE products SET category_id=?, name=?, description=?, price_cents=?, emoji=?, stock=?${imageSql} WHERE id=?`,
-    [r.data.categoryId, r.data.name, r.data.description, r.price, r.data.emoji, r.data.stock, ...imageParams, id],
+    `UPDATE products SET category_id=?, name=?, description=?, price_cents=?, emoji=?, stock=?, sizes=?, cancelable=?${imageSql} WHERE id=?`,
+    [
+      r.data.categoryId,
+      r.data.name,
+      r.data.description,
+      r.price,
+      r.data.emoji,
+      r.data.stock,
+      r.sizes,
+      r.cancelable,
+      ...imageParams,
+      id,
+    ],
   );
   revalidatePath("/", "layout");
 }

@@ -44,7 +44,11 @@ Todo registro nuevo es alumno; solo un admin puede promover a otros desde **Admi
 
 ## Flujo de un pedido
 
-`pendiente → preparando → listo → entregado` (o `cancelado` en cualquier punto antes de entregar). Al crear un pedido se descuenta el stock y al cancelarlo se devuelve. Los precios siempre se leen de la base de datos; del navegador solo se aceptan ids y cantidades.
+`pendiente → preparando → listo → entregado` (o `cancelado` en cualquier punto antes de entregar). Al crear un pedido se descuenta el stock y al cancelarlo se devuelve. Los precios siempre se leen de la base de datos; del navegador solo se aceptan ids, cantidades y el nombre del tamaño.
+
+**Tamaños:** al crear o editar un producto el admin elige *Único* (un precio, p. ej. una lata) o *Varios tamaños* (de 2 a 5, cada uno con su precio). El stock es del producto y se comparte entre tamaños.
+
+**Cancelaciones:** el alumno cancela el pedido completo solo mientras está pendiente. Los productos marcados como *No requiere preparación* (snacks, galletas, latas…) se pueden cancelar uno por uno en cualquier momento antes de entregar; si se cancelan todos, el pedido queda cancelado y el stock se devuelve.
 
 ## Rutas
 

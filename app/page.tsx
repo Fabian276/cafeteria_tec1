@@ -46,12 +46,15 @@ async function Menu() {
             {products.map((p) => {
               const soldOut = isSoldOut(p);
               return (
-                <li key={p.id} className="card flex items-center gap-4">
+                <li key={p.id} className="card flex flex-wrap items-center gap-4">
                   <ProductThumb product={p} />
                   <div className="min-w-0 flex-1">
                     <h3 className="font-semibold">{p.name}</h3>
                     <p className="text-sm text-muted">{p.description}</p>
-                    <p className="mt-1 font-semibold text-brand">{formatMXN(p.price_cents)}</p>
+                    {/* con varios tamaños, cada precio sale en su boton */}
+                    {p.sizes.length === 0 && (
+                      <p className="mt-1 font-semibold text-brand">{formatMXN(p.price_cents)}</p>
+                    )}
                     {p.stock !== null && !soldOut && p.stock <= 5 && (
                       <p className="text-xs text-warn">Quedan {p.stock}</p>
                     )}
@@ -65,6 +68,7 @@ async function Menu() {
                       emoji={p.emoji}
                       priceCents={p.price_cents}
                       maxQty={Math.min(20, p.stock ?? 20)}
+                      sizes={p.sizes}
                     />
                   )}
                 </li>

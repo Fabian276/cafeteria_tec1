@@ -6,6 +6,7 @@ import { getMenu } from "@/lib/menu";
 import { formatMXN } from "@/lib/money";
 import { NewProductForm } from "@/components/product-form";
 import { ImagePicker } from "@/components/image-picker";
+import { PriceFields } from "@/components/price-fields";
 import { ProductThumb } from "@/components/product-thumb";
 import { productImageUrl } from "@/lib/menu";
 import { setStockAction, toggleAvailabilityAction, updateProductAction } from "@/app/actions/admin";
@@ -43,7 +44,11 @@ async function Products() {
                   <div className="flex items-center gap-3">
                     <ProductThumb product={p} size="sm" />
                     <p className={p.available ? "font-semibold" : "font-semibold text-muted line-through"}>
-                      {p.name} · {formatMXN(p.price_cents)}
+                      {p.name} ·{" "}
+                      {p.sizes.length > 0
+                        ? p.sizes.map((s) => `${s.name} ${formatMXN(s.priceCents)}`).join(" / ")
+                        : formatMXN(p.price_cents)}
+                      {p.cancelable === 1 && " · sin preparación"}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -80,10 +85,22 @@ async function Products() {
                           <option key={c.id} value={c.id}>{c.name}</option>
                         ))}
                       </select>
-                      <input name="price" defaultValue={(p.price_cents / 100).toFixed(2)} className="input" aria-label="Precio" required />
+                      <PriceFields
+                        key={`${p.price_cents}|${JSON.stringify(p.sizes)}`}
+                        idPrefix={`edit-${p.id}`}
+                        initialPrice={(p.price_cents / 100).toFixed(2)}
+                        initialSizes={p.sizes}
+                      />
                       <input name="stock" defaultValue={p.stock ?? ""} className="input" aria-label="Stock" placeholder="Stock (vacío = ilimitado)" />
                       <input name="emoji" defaultValue={p.emoji} className="input" aria-label="Emoji" />
                       <input name="description" defaultValue={p.description} className="input" aria-label="Descripción" />
+                      <label className="flex items-start gap-2 text-sm sm:col-span-2">
+                        <input type="checkbox" name="cancelable" value="1" defaultChecked={p.cancelable === 1} className="mt-1" />
+                        <span>
+                          No requiere preparación (snacks, galletas, latas…). El cliente podrá cancelarlo aunque el
+                          pedido ya esté aceptado.
+                        </span>
+                      </label>
                       <div className="sm:col-span-2">
                         <ImagePicker key={p.image_at ?? 0} initialUrl={productImageUrl(p)} />
                       </div>

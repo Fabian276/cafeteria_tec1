@@ -27,7 +27,7 @@ export function CartView() {
     setError(undefined);
     startTransition(async () => {
       const result = await placeOrderAction(
-        items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+        items.map((i) => ({ productId: i.productId, quantity: i.quantity, size: i.size })),
         notes,
       );
       // si todo sale bien la accion redirige, aqui solo llegan errores
@@ -39,19 +39,22 @@ export function CartView() {
     <div className="grid gap-4">
       <ul className="grid gap-3">
         {items.map((i) => (
-          <li key={i.productId} className="card flex items-center gap-3">
+          <li key={`${i.productId}|${i.size}`} className="card flex items-center gap-3">
             <span className="text-3xl" aria-hidden>
               {i.emoji}
             </span>
             <div className="min-w-0 flex-1">
-              <p className="font-semibold">{i.name}</p>
+              <p className="font-semibold">
+                {i.name}
+                {i.size && ` (${i.size})`}
+              </p>
               <p className="text-sm text-muted">{formatMXN(i.priceCents)} c/u</p>
             </div>
             <div className="flex items-center gap-2">
               <button
                 className="btn-ghost !px-3"
-                aria-label={`Quitar uno de ${i.name}`}
-                onClick={() => setQuantity(i.productId, i.quantity - 1)}
+                aria-label={`Quitar uno de ${i.name}${i.size ? ` ${i.size}` : ""}`}
+                onClick={() => setQuantity(i.productId, i.size, i.quantity - 1)}
               >
                 −
               </button>
@@ -60,9 +63,9 @@ export function CartView() {
               </span>
               <button
                 className="btn-ghost !px-3"
-                aria-label={`Agregar uno de ${i.name}`}
+                aria-label={`Agregar uno de ${i.name}${i.size ? ` ${i.size}` : ""}`}
                 disabled={i.quantity >= i.maxQty}
-                onClick={() => setQuantity(i.productId, i.quantity + 1)}
+                onClick={() => setQuantity(i.productId, i.size, i.quantity + 1)}
               >
                 +
               </button>
@@ -92,7 +95,8 @@ export function CartView() {
           <span>{formatMXN(totalCents)}</span>
         </p>
         <p className="text-sm text-muted">
-          El pago se realiza en caja al recoger tu pedido. Una vez que se acepte el pedido, ya no hay cancelaciones.
+          El pago se realiza en caja al recoger tu pedido. Una vez que se acepte el pedido, ya no hay cancelaciones,
+          excepto en snacks y productos que no requieren preparación.
         </p>
         {error && (
           <p role="alert" className="text-sm font-medium text-danger">

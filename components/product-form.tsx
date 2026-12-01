@@ -4,6 +4,7 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import { createProductAction } from "@/app/actions/admin";
 import type { Category } from "@/lib/menu";
 import { ImagePicker } from "./image-picker";
+import { PriceFields } from "./price-fields";
 
 export function NewProductForm({ categories }: { categories: Category[] }) {
   const [state, action, pending] = useActionState(createProductAction, undefined);
@@ -29,10 +30,7 @@ export function NewProductForm({ categories }: { categories: Category[] }) {
           ))}
         </select>
       </div>
-      <div>
-        <label htmlFor="np-price" className="label">Precio (MXN)</label>
-        <input id="np-price" name="price" inputMode="decimal" className="input" required placeholder="35.00" />
-      </div>
+      <PriceFields key={pickerKey} idPrefix="np" />
       <div>
         <label htmlFor="np-stock" className="label">Stock (vacío = ilimitado)</label>
         <input id="np-stock" name="stock" inputMode="numeric" className="input" placeholder="20" />
@@ -45,6 +43,13 @@ export function NewProductForm({ categories }: { categories: Category[] }) {
         <label htmlFor="np-desc" className="label">Descripción</label>
         <input id="np-desc" name="description" className="input" maxLength={200} />
       </div>
+      <label className="flex items-start gap-2 text-sm sm:col-span-2">
+        <input type="checkbox" name="cancelable" value="1" className="mt-1" />
+        <span>
+          No requiere preparación (snacks, galletas, latas…). El cliente podrá cancelarlo aunque el pedido ya esté
+          aceptado.
+        </span>
+      </label>
       <div className="sm:col-span-2">
         <ImagePicker key={pickerKey} />
       </div>

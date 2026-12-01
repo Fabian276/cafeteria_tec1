@@ -16,6 +16,7 @@ export const cartSchema = z
     z.object({
       productId: z.number().int().positive(),
       quantity: z.number().int().min(1).max(20),
+      size: z.string().max(20).default(""),
     }),
   )
   .min(1, "Tu carrito está vacío")
