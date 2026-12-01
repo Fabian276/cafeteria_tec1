@@ -12,6 +12,9 @@ export function SiteHeader() {
           ☕ Cafetería Tec
         </Link>
         <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+          <Link href="/" className="btn-ghost">
+            🍴 Alimentos
+          </Link>
           <CartBadge />
           <Suspense fallback={<span className="h-11 w-24" aria-hidden />}>
             <UserMenu />
