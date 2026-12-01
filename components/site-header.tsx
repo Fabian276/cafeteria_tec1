@@ -11,7 +11,7 @@ export function SiteHeader() {
         <Link href="/" className="text-lg font-bold text-brand">
           ☕ Cafetería Tec
         </Link>
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
           <CartBadge />
           <Suspense fallback={<span className="h-11 w-24" aria-hidden />}>
             <UserMenu />
@@ -33,6 +33,10 @@ async function UserMenu() {
   }
   return (
     <>
+      {/* en celular el nombre ocupa su propio renglon */}
+      <span className="order-first w-full truncate text-right text-sm font-semibold sm:w-auto sm:max-w-48">
+        👤 {user.name}
+      </span>
       {user.role !== "student" && (
         <Link href="/admin" className="btn-ghost">
           Panel

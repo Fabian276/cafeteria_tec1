@@ -91,7 +91,9 @@ export function CartView() {
           <span>Total</span>
           <span>{formatMXN(totalCents)}</span>
         </p>
-        <p className="text-sm text-muted">El pago se realiza en caja al recoger tu pedido.</p>
+        <p className="text-sm text-muted">
+          El pago se realiza en caja al recoger tu pedido. Una vez que se acepte el pedido, ya no hay cancelaciones.
+        </p>
         {error && (
           <p role="alert" className="text-sm font-medium text-danger">
             {error}
