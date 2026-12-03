@@ -6,9 +6,11 @@ import type { FormState } from "@/app/actions/auth";
 export function AuthForm({
   action,
   mode,
+  emailDomain,
 }: {
   action: (state: FormState, formData: FormData) => Promise<FormState>;
   mode: "login" | "register";
+  emailDomain?: string;
 }) {
   const [state, formAction, pending] = useActionState(action, undefined);
   const register = mode === "register";
@@ -26,7 +28,16 @@ export function AuthForm({
         <label htmlFor="email" className="label">
           Correo
         </label>
-        <input id="email" name="email" type="email" className="input" autoComplete="email" required />
+        <input
+          id="email"
+          name="email"
+          type="email"
+          className="input"
+          autoComplete="email"
+          placeholder={emailDomain && `tunumerodecontrol@${emailDomain}`}
+          required
+        />
+        {emailDomain && <p className="mt-1 text-xs text-muted">Solo correo institucional @{emailDomain}.</p>}
       </div>
       <div>
         <label htmlFor="password" className="label">
@@ -46,6 +57,11 @@ export function AuthForm({
       {state?.error && (
         <p role="alert" className="text-sm font-medium text-danger">
           {state.error}
+        </p>
+      )}
+      {state?.message && (
+        <p role="status" className="rounded-xl bg-ok/15 p-3 text-sm font-medium text-ok">
+          {state.message}
         </p>
       )}
       <button className="btn-primary" disabled={pending}>

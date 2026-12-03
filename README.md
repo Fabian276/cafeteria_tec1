@@ -33,12 +33,16 @@ El administrador inicial se crea con `ADMIN_EMAIL` / `ADMIN_PASSWORD`. Si no def
 | `DB_NAME` | Base de la app (por defecto `cafeteria_tec`). |
 | `DB_TEST_NAME` | Base de pruebas unitarias (por defecto `cafeteria_test`). **Se vacía en cada corrida**; si su nombre no contiene `test` o `e2e`, las pruebas se niegan a correr. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Administrador inicial. |
-| `ALLOWED_EMAIL_DOMAIN` | Si se define (ej. `tec.mx`), solo se permite registro con ese dominio. |
+| `ALLOWED_EMAIL_DOMAIN` | Dominio permitido para registrarse (por defecto `colima.tecnm.mx`). |
+| `APP_URL` | URL pública de la app para el enlace de confirmación (obligatoria en producción). |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Servidor que envía el correo de confirmación. Sin `SMTP_HOST`, en desarrollo el enlace se imprime en la terminal. |
 ## Roles
 
 - **Alumno** (`student`): ve el menú, hace y cancela (mientras esté pendiente) sus pedidos.
 - **Personal** (`staff`): tablero de pedidos, ocultar productos y ajustar stock.
 - **Admin** (`admin`): todo lo anterior, más crear/editar productos, reportes de ventas y gestión de roles.
+
+Para registrarse se necesita correo institucional, y la cuenta se activa con el enlace que llega a ese correo (vence en 24 h; al intentar entrar sin activar se envía otro).
 
 Todo registro nuevo es alumno; solo un admin puede promover a otros desde **Admin → Usuarios**.
 
@@ -55,7 +59,7 @@ Todo registro nuevo es alumno; solo un admin puede promover a otros desde **Admi
 | Ruta | Acceso |
 |---|---|
 | `/` | Público: menú |
-| `/carrito`, `/login`, `/registro` | Público |
+| `/carrito`, `/login`, `/registro`, `/verificar` | Público |
 | `/pedidos`, `/pedidos/[id]` | Sesión (dueño del pedido o personal) |
 | `/admin`, `/admin/productos` | Personal / admin |
 | `/admin/reportes`, `/admin/usuarios` | Admin |
@@ -97,4 +101,4 @@ La lógica de `lib/` recibe la conexión como parámetro, por eso se prueba dire
 - **Pagos en línea:** hoy el pago es en caja. Integrar Stripe o Mercado Pago requiere una cuenta del comercio.
 - **Despliegue:** necesita un MySQL accesible desde el servidor (PlanetScale, Railway, un VPS, etc.) y definir las variables `DB_*`. Con un MySQL en la nube, revisa si exige conexión TLS.
 - El límite de intentos de login es en memoria (se reinicia al reiniciar el servidor y no se comparte entre instancias).
-- No hay recuperación de contraseña ni notificaciones push/correo.
+- No hay recuperación de contraseña ni notificaciones de pedidos por push/correo.

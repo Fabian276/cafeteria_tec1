@@ -74,7 +74,7 @@ export async function seed(pool: Pool): Promise<void> {
       console.warn("[seed] ADMIN_PASSWORD debe tener al menos 8 caracteres en producción: no se crea el administrador.");
       return;
     }
-    await run(pool, "INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, 'admin')", [
+    await run(pool, "INSERT INTO users (name, email, password_hash, role, email_verified_at) VALUES (?, ?, ?, 'admin', CURRENT_TIMESTAMP)", [
       "Administrador",
       email,
       hashPassword(password),

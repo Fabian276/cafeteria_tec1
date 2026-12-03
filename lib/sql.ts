@@ -78,6 +78,10 @@ export const SCHEMA: string[] = [
     email VARCHAR(120) NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
     role ENUM('student','staff','admin') NOT NULL DEFAULT 'student',
+    email_verified_at DATETIME NULL,
+    verify_token_hash CHAR(64) NULL,
+    verify_expires_at BIGINT NULL,
+    verify_sent_at BIGINT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY uq_users_email (email)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
@@ -143,6 +147,16 @@ export const SCHEMA: string[] = [
 // columnas agregadas despues de la primera version: se crean si la tabla ya existia
 // el cuarto valor es un SQL que corre una sola vez, justo al crear la columna
 const ADDED_COLUMNS: [table: string, column: string, definition: string, backfill?: string][] = [
+  [
+    "users",
+    "email_verified_at",
+    "DATETIME NULL",
+    // las cuentas anteriores a la verificacion por correo siguen activas
+    "UPDATE users SET email_verified_at = created_at",
+  ],
+  ["users", "verify_token_hash", "CHAR(64) NULL"],
+  ["users", "verify_expires_at", "BIGINT NULL"],
+  ["users", "verify_sent_at", "BIGINT NULL"],
   ["products", "image_data", "MEDIUMTEXT NULL"],
   ["products", "image_at", "INT UNSIGNED NULL"],
   ["products", "sizes", "TEXT NULL"],

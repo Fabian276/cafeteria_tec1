@@ -28,6 +28,11 @@ export default defineConfig({
       DB_NAME: "cafeteria_e2e", // base aparte: nunca la real
       ADMIN_EMAIL: "admin@cafeteria.local",
       ADMIN_PASSWORD: "e2e-admin-123",
+      // las E2E no mandan correos reales
+      SMTP_HOST: "",
+      MAIL_TO_CONSOLE: "true",
+      APP_URL: `http://localhost:${PORT}`,
+      ALLOWED_EMAIL_DOMAIN: "colima.tecnm.mx",
     },
   },
 });

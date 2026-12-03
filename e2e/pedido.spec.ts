@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import { activate } from "./activate";
 
-const email = `alumno${Date.now()}@tec.mx`;
+const email = `alumno${Date.now()}@colima.tecnm.mx`;
 const password = "contraseña-segura-1";
 
 async function login(page: Page, mail: string, pass: string) {
@@ -33,6 +34,9 @@ test("flujo completo: pedir, preparar y recoger", async ({ page, browser }) => {
   await page.getByLabel("Correo").fill(email);
   await page.getByLabel("Contraseña").fill(password);
   await page.getByRole("button", { name: "Crear cuenta" }).click();
+  await expect(page.getByText("Abre el enlace para activar tu cuenta")).toBeVisible();
+  await activate(page, email);
+  await login(page, email, password);
   await expect(page.getByRole("link", { name: "Mis pedidos" })).toBeVisible();
 
   // el carrito sigue despues del registro, se confirma el pedido
@@ -80,9 +84,13 @@ test("credenciales incorrectas muestran error", async ({ page }) => {
 test("un alumno no ve pedidos de otros", async ({ page }) => {
   await page.goto("/registro");
   await page.getByLabel("Nombre").fill("Otro Alumno");
-  await page.getByLabel("Correo").fill(`otro${Date.now()}@tec.mx`);
+  const other = `otro${Date.now()}@colima.tecnm.mx`;
+  await page.getByLabel("Correo").fill(other);
   await page.getByLabel("Contraseña").fill(password);
   await page.getByRole("button", { name: "Crear cuenta" }).click();
+  await expect(page.getByText("Abre el enlace para activar tu cuenta")).toBeVisible();
+  await activate(page, other);
+  await login(page, other, password);
   await expect(page.getByRole("link", { name: "Mis pedidos" })).toBeVisible();
   await page.goto("/pedidos/1");
   await expect(page.getByText("No encontramos esa página")).toBeVisible();
