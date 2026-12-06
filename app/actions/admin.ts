@@ -7,6 +7,7 @@ import { parsePriceToCents } from "@/lib/money";
 import { one, run } from "@/lib/sql";
 import { readSizes } from "@/lib/sizes";
 import { parseImageData, productSchema } from "@/lib/validation";
+import { assertCsrfToken } from "@/lib/csrf";
 import type { FormState } from "./auth";
 
 function parseProduct(formData: FormData) {
@@ -18,7 +19,6 @@ function parseProduct(formData: FormData) {
     stock: String(formData.get("stock") ?? ""),
   });
   if (!parsed.success) return { error: parsed.error.issues[0].message } as const;
-  // varios tamaños: el precio base es el mas barato; tamaño unico: el campo precio
   let price: number | null;
   let sizes: string | null = null;
   if (formData.get("sizeMode") === "varios") {
@@ -72,7 +72,6 @@ export async function updateProductAction(formData: FormData): Promise<void> {
   const id = Number(formData.get("id"));
   const r = parseProduct(formData);
   if (!Number.isInteger(id) || "error" in r) return;
-  // foto nueva la reemplaza, "quitar" la borra y sin cambios se conserva la actual
   let imageSql = "";
   const imageParams: unknown[] = [];
   if (r.image) {
@@ -100,7 +99,6 @@ export async function updateProductAction(formData: FormData): Promise<void> {
   revalidatePath("/", "layout");
 }
 
-// staff y admin pueden ocultar productos y cambiar stock
 export async function toggleAvailabilityAction(formData: FormData): Promise<void> {
   await requireRole("staff", "admin");
   const id = Number(formData.get("id"));
@@ -121,10 +119,11 @@ export async function setStockAction(formData: FormData): Promise<void> {
 }
 
 export async function setRoleAction(formData: FormData): Promise<void> {
+  if (!(await assertCsrfToken(formData))) return;
   const me = await requireRole("admin");
   const id = Number(formData.get("id"));
   const role = String(formData.get("role"));
-  if (!Number.isInteger(id) || id === me.id) return; // nadie se cambia su propio rol
+  if (!Number.isInteger(id) || id === me.id) return;
   if (!["student", "staff", "admin"].includes(role)) return;
   await run(await getDb(), "UPDATE users SET role = ? WHERE id = ?", [role, id]);
   revalidatePath("/admin/usuarios");

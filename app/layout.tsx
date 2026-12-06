@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { SiteHeader } from "@/components/site-header";
+import { SelfXssWarning } from "@/components/self-xss-warning";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -35,6 +36,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <footer className="border-t border-border py-6 text-center text-sm text-muted">
           Cafetería Tec · Pago en caja al recoger tu pedido
         </footer>
+        <SelfXssWarning />
       </body>
     </html>
   );

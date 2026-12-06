@@ -17,10 +17,10 @@ import {
 import { sendVerificationEmail } from "@/lib/mail";
 import { endSession, startSession } from "@/lib/auth";
 import { loginSchema, registerSchema } from "@/lib/validation";
+import { assertCsrfToken } from "@/lib/csrf";
 
 export type FormState = { error?: string; message?: string } | undefined;
 
-// false si el correo no se pudo enviar
 async function deliverVerification(userId: number, email: string, token: string): Promise<boolean> {
   try {
     await sendVerificationEmail(email, token, VERIFY_HOURS);
@@ -35,6 +35,9 @@ async function deliverVerification(userId: number, email: string, token: string)
 const SEND_ERROR = "No pudimos enviar el correo de confirmación. Inténtalo de nuevo en unos minutos.";
 
 export async function loginAction(_: FormState, formData: FormData): Promise<FormState> {
+  if (!(await assertCsrfToken(formData))) {
+    return { error: "Solicitud inválida (token CSRF faltante o no válido)." };
+  }
   const parsed = loginSchema.safeParse({
     email: formData.get("email"),
     password: formData.get("password"),
@@ -63,6 +66,9 @@ export async function loginAction(_: FormState, formData: FormData): Promise<For
 }
 
 export async function registerAction(_: FormState, formData: FormData): Promise<FormState> {
+  if (!(await assertCsrfToken(formData))) {
+    return { error: "Solicitud inválida (token CSRF faltante o no válido)." };
+  }
   const parsed = registerSchema.safeParse({
     name: formData.get("name"),
     email: formData.get("email"),
@@ -89,7 +95,8 @@ export async function verifyEmailAction(_: FormState, formData: FormData): Promi
   return { message: "¡Cuenta activada! Ya puedes entrar." };
 }
 
-export async function logoutAction(): Promise<void> {
+export async function logoutAction(formData: FormData): Promise<void> {
+  if (!(await assertCsrfToken(formData))) return;
   await endSession();
   redirect("/");
 }

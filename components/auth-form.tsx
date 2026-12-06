@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import type { FormState } from "@/app/actions/auth";
+import { CsrfInput } from "./csrf-input";
 
 export function AuthForm({
   action,
@@ -16,6 +17,7 @@ export function AuthForm({
   const register = mode === "register";
   return (
     <form action={formAction} className="card grid gap-4">
+      <CsrfInput />
       {register && (
         <div>
           <label htmlFor="name" className="label">

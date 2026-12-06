@@ -13,7 +13,7 @@ CREATE DATABASE IF NOT EXISTS cafeteria_test CHARACTER SET utf8mb4 COLLATE utf8m
 CREATE DATABASE IF NOT EXISTS cafeteria_e2e  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;  -- pruebas E2E (se vacía en cada corrida)
 
 -- 2) Usuario de la aplicación  >>> CAMBIA la contraseña antes de ejecutar <<<
-CREATE USER IF NOT EXISTS 'cafeteria'@'localhost' IDENTIFIED BY 'CAMBIA_ESTA_CONTRASENA';
+CREATE USER IF NOT EXISTS 'cafeteria'@'localhost' IDENTIFIED BY '1234';
 
 -- 3) Permisos solo sobre bases cuyo nombre empiece con "cafeteria_"
 GRANT ALL PRIVILEGES ON `cafeteria\_%`.* TO 'cafeteria'@'localhost';

@@ -4,17 +4,25 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { getDb } from "./db";
 import { createSession, deleteSession, getUserByToken, SESSION_DAYS, type SessionUser } from "./auth-core";
+import { signSessionJwt, verifySessionJwt } from "./jwt";
 import type { Role } from "./validation";
 
 const COOKIE = "cafeteria_session";
 
 // usuario de la sesion actual, llamar dentro de un Suspense
 export async function getCurrentUser(): Promise<SessionUser | null> {
-  const token = (await cookies()).get(COOKIE)?.value;
-  if (!token) return null;
+  const rawCookie = (await cookies()).get(COOKIE)?.value;
+  if (!rawCookie) return null;
+
   // usa la hora y la bd, no puede correr en el prerender
   await connection();
-  return getUserByToken(await getDb(), token);
+
+  const verified = await verifySessionJwt(rawCookie);
+  if (!verified) return null;
+
+  const user = await getUserByToken(await getDb(), verified.sid);
+  if (!user || String(user.id) !== verified.sub) return null;
+  return user;
 }
 
 export async function requireUser(): Promise<SessionUser> {
@@ -31,9 +39,11 @@ export async function requireRole(...roles: Role[]): Promise<SessionUser> {
 
 export async function startSession(userId: number): Promise<void> {
   const { token, expires } = await createSession(await getDb(), userId);
-  (await cookies()).set(COOKIE, token, {
+  const jwt = await signSessionJwt({ sub: String(userId), sid: token }, expires);
+
+  (await cookies()).set(COOKIE, jwt, {
     httpOnly: true,
-    sameSite: "lax",
+    sameSite: "strict",
     secure: process.env.NODE_ENV === "production",
     path: "/",
     maxAge: SESSION_DAYS * 24 * 60 * 60,
@@ -43,7 +53,12 @@ export async function startSession(userId: number): Promise<void> {
 
 export async function endSession(): Promise<void> {
   const store = await cookies();
-  const token = store.get(COOKIE)?.value;
-  if (token) await deleteSession(await getDb(), token);
+  const rawCookie = store.get(COOKIE)?.value;
+  if (rawCookie) {
+    const verified = await verifySessionJwt(rawCookie);
+    if (verified?.sid) {
+      await deleteSession(await getDb(), verified.sid);
+    }
+  }
   store.delete(COOKIE);
 }

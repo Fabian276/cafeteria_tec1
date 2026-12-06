@@ -4,6 +4,7 @@ import { requireRole } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { all } from "@/lib/sql";
 import { setRoleAction } from "@/app/actions/admin";
+import { CsrfInput } from "@/components/csrf-input";
 
 export const metadata: Metadata = { title: "Usuarios" };
 
@@ -38,6 +39,7 @@ async function Users() {
             <span className="text-sm text-muted">Tú · {u.role}</span>
           ) : (
             <form action={setRoleAction} className="flex items-center gap-2">
+              <CsrfInput />
               <input type="hidden" name="id" value={u.id} />
               <label htmlFor={`role-${u.id}`} className="sr-only">Rol de {u.name}</label>
               <select id={`role-${u.id}`} name="role" defaultValue={u.role} className="input !w-auto">
