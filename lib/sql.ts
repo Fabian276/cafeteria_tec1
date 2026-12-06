@@ -120,8 +120,10 @@ export const SCHEMA: string[] = [
     user_id INT UNSIGNED NOT NULL,
     status ENUM('pendiente','preparando','listo','entregado','cancelado') NOT NULL DEFAULT 'pendiente',
     total_cents INT UNSIGNED NOT NULL,
-    notes VARCHAR(200) NOT NULL DEFAULT '',
+    notes VARCHAR(600) NOT NULL DEFAULT '',
     pay_method VARCHAR(20) NOT NULL DEFAULT 'caja',
+    integrity_hash CHAR(64) NULL,
+    digital_signature TEXT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     KEY idx_orders_user (user_id),
@@ -170,10 +172,14 @@ const ADDED_COLUMNS: [table: string, column: string, definition: string, backfil
   ["order_items", "size", "VARCHAR(20) NOT NULL DEFAULT ''"],
   ["order_items", "cancelable", "TINYINT(1) NOT NULL DEFAULT 0"],
   ["order_items", "cancelled", "TINYINT(1) NOT NULL DEFAULT 0"],
+  ["orders", "integrity_hash", "CHAR(64) NULL"],
+  ["orders", "digital_signature", "TEXT NULL"],
 ];
 
 export async function ensureSchema(pool: Pool): Promise<void> {
   for (const stmt of SCHEMA) await pool.query(stmt);
+  // Amplía notes en bases ya existentes para guardar notas cifradas con AES-256-GCM
+  await pool.query("ALTER TABLE orders MODIFY COLUMN notes VARCHAR(600) NOT NULL DEFAULT ''").catch(() => {});
   for (const [table, column, definition, backfill] of ADDED_COLUMNS) {
     const [rows] = await pool.query(
       "SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?",

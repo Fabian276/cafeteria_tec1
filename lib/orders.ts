@@ -1,3 +1,12 @@
+import {
+  computeOrderIntegrityHash,
+  decryptText,
+  encryptText,
+  getPublicKeyPem,
+  signOrderPayload,
+  verifyIntegrityHash,
+  verifyOrderSignature,
+} from "./crypto-security";
 import { parseSizes } from "./sizes";
 import { all, one, run, transaction, type Db, type Pool } from "./sql";
 import type { OrderStatus } from "./validation";
@@ -13,6 +22,8 @@ export type OrderRow = {
   total_cents: number;
   notes: string;
   pay_method: string;
+  integrity_hash?: string | null;
+  digital_signature?: string | null;
   created_at: string;
   updated_at: string;
   customer_name?: string;
@@ -28,6 +39,17 @@ export type OrderItemRow = {
   size: string; // "" = tamaño unico
   cancelable: number;
   cancelled: number;
+};
+
+export type OrderSecurityVerification = {
+  orderId: number;
+  notesEncrypted: boolean;
+  integrityValid: boolean;
+  signatureValid: boolean;
+  storedHash: string | null;
+  computedHash: string;
+  signaturePreview: string | null;
+  publicKeyPem: string;
 };
 
 export const NEXT_STATUS: Record<OrderStatus, OrderStatus[]> = {
@@ -110,10 +132,25 @@ export async function createOrder(
       }
     }
 
+    const encryptedNotes = encryptText(notes);
+    const integrityHash = computeOrderIntegrityHash({
+      userId,
+      totalCents: total,
+      notesPlain: notes,
+      items: resolved.map((r) => ({
+        productId: r.id,
+        name: r.name,
+        size: r.size,
+        unitPriceCents: r.price,
+        quantity: r.qty,
+        cancelled: 0,
+      })),
+    });
+
     const { insertId } = await run(conn, "INSERT INTO orders (user_id, total_cents, notes) VALUES (?, ?, ?)", [
       userId,
       total,
-      notes,
+      encryptedNotes,
     ]);
     for (const r of resolved) {
       await run(
@@ -122,6 +159,20 @@ export async function createOrder(
         [insertId, r.id, r.name, r.price, r.qty, r.size, r.cancelable],
       );
     }
+
+    const digitalSignature = signOrderPayload({
+      orderId: insertId,
+      userId,
+      totalCents: total,
+      integrityHash,
+    });
+
+    await run(conn, "UPDATE orders SET integrity_hash = ?, digital_signature = ? WHERE id = ?", [
+      integrityHash,
+      digitalSignature,
+      insertId,
+    ]);
+
     return insertId;
   });
 }
@@ -156,9 +207,9 @@ export async function setOrderStatus(pool: Pool, orderId: number, to: OrderStatu
 // el cliente quita un articulo sin preparacion, aunque el pedido ya este aceptado
 export async function cancelOrderItem(pool: Pool, userId: number, orderId: number, itemId: number): Promise<void> {
   await transaction(pool, async (conn) => {
-    const order = await one<{ status: OrderStatus; user_id: number }>(
+    const order = await one<{ status: OrderStatus; user_id: number; total_cents: number; notes: string }>(
       conn,
-      "SELECT status, user_id FROM orders WHERE id = ? FOR UPDATE",
+      "SELECT status, user_id, total_cents, notes FROM orders WHERE id = ? FOR UPDATE",
       [orderId],
     );
     if (!order || order.user_id !== userId) throw new OrderError("El pedido no existe.");
@@ -181,11 +232,35 @@ export async function cancelOrderItem(pool: Pool, userId: number, orderId: numbe
       "SELECT COUNT(*) AS n FROM order_items WHERE order_id = ? AND cancelled = 0",
       [orderId],
     );
+    const newTotal = order.total_cents - item.quantity * item.unit_price_cents;
+    const allItems = await all<OrderItemRow>(conn, "SELECT * FROM order_items WHERE order_id = ? ORDER BY id", [
+      orderId,
+    ]);
+    const integrityHash = computeOrderIntegrityHash({
+      userId: order.user_id,
+      totalCents: newTotal,
+      notesPlain: decryptText(order.notes),
+      items: allItems.map((i) => ({
+        productId: i.product_id,
+        name: i.name,
+        size: i.size,
+        unitPriceCents: i.unit_price_cents,
+        quantity: i.quantity,
+        cancelled: i.cancelled,
+      })),
+    });
+    const digitalSignature = signOrderPayload({
+      orderId,
+      userId: order.user_id,
+      totalCents: newTotal,
+      integrityHash,
+    });
+
     // sin articulos, el pedido completo queda cancelado
     await run(
       conn,
-      "UPDATE orders SET total_cents = total_cents - ?, status = ?, updated_at = UTC_TIMESTAMP() WHERE id = ?",
-      [item.quantity * item.unit_price_cents, left!.n === 0 ? "cancelado" : order.status, orderId],
+      "UPDATE orders SET total_cents = ?, status = ?, integrity_hash = ?, digital_signature = ?, updated_at = UTC_TIMESTAMP() WHERE id = ?",
+      [newTotal, left!.n === 0 ? "cancelado" : order.status, integrityHash, digitalSignature, orderId],
     );
   });
 }
@@ -198,11 +273,12 @@ export async function getOrder(db: Db, id: number) {
   );
   if (!order) return null;
   const items = await all<OrderItemRow>(db, "SELECT * FROM order_items WHERE order_id = ? ORDER BY id", [id]);
-  return { order, items };
+  return { order: { ...order, notes: decryptText(order.notes) }, items };
 }
 
-export function listUserOrders(db: Db, userId: number): Promise<OrderRow[]> {
-  return all<OrderRow>(db, "SELECT * FROM orders WHERE user_id = ? ORDER BY id DESC LIMIT 50", [userId]);
+export async function listUserOrders(db: Db, userId: number): Promise<OrderRow[]> {
+  const rows = await all<OrderRow>(db, "SELECT * FROM orders WHERE user_id = ? ORDER BY id DESC LIMIT 50", [userId]);
+  return rows.map((o) => ({ ...o, notes: decryptText(o.notes) }));
 }
 
 export async function listActiveOrders(db: Db) {
@@ -217,7 +293,57 @@ export async function listActiveOrders(db: Db) {
     "SELECT * FROM order_items WHERE order_id IN (?) ORDER BY id",
     [orders.map((o) => o.id)],
   );
-  return orders.map((order) => ({ order, items: items.filter((i) => i.order_id === order.id) }));
+  return orders.map((order) => ({
+    order: { ...order, notes: decryptText(order.notes) },
+    items: items.filter((i) => i.order_id === order.id),
+  }));
+}
+
+export async function verifyOrderSecurity(db: Db, orderId: number): Promise<OrderSecurityVerification | null> {
+  const order = await one<OrderRow>(
+    db,
+    "SELECT id, user_id, total_cents, notes, integrity_hash, digital_signature FROM orders WHERE id = ?",
+    [orderId],
+  );
+  if (!order) return null;
+
+  const items = await all<OrderItemRow>(db, "SELECT * FROM order_items WHERE order_id = ? ORDER BY id", [orderId]);
+  const notesPlain = decryptText(order.notes);
+  const computedHash = computeOrderIntegrityHash({
+    userId: order.user_id,
+    totalCents: order.total_cents,
+    notesPlain,
+    items: items.map((i) => ({
+      productId: i.product_id,
+      name: i.name,
+      size: i.size,
+      unitPriceCents: i.unit_price_cents,
+      quantity: i.quantity,
+      cancelled: i.cancelled,
+    })),
+  });
+
+  const integrityValid = verifyIntegrityHash(order.integrity_hash, computedHash);
+  const signatureValid = verifyOrderSignature(
+    {
+      orderId: order.id,
+      userId: order.user_id,
+      totalCents: order.total_cents,
+      integrityHash: order.integrity_hash ?? "",
+    },
+    order.digital_signature,
+  );
+
+  return {
+    orderId: order.id,
+    notesEncrypted: order.notes === "" || order.notes.startsWith("enc:v1:"),
+    integrityValid,
+    signatureValid,
+    storedHash: order.integrity_hash ?? null,
+    computedHash,
+    signaturePreview: order.digital_signature ? `${order.digital_signature.slice(0, 32)}...` : null,
+    publicKeyPem: getPublicKeyPem(),
+  };
 }
 
 export async function salesReport(db: Db, days = 7) {
