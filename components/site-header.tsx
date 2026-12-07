@@ -48,6 +48,9 @@ async function UserMenu() {
       <Link href="/pedidos" className="btn-ghost">
         Mis pedidos
       </Link>
+      <Link href="/seguridad" className="btn-ghost">
+        2FA
+      </Link>
       <form action={logoutAction}>
         <CsrfInput />
         <button className="btn-ghost" title={user.email}>

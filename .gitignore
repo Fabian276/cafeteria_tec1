@@ -47,3 +47,6 @@ next-env.d.ts
 # pruebas
 /test-results/
 /playwright-report/
+
+# Certificados TLS locales para Docker/HTTPS
+/certs/

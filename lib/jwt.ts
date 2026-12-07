@@ -14,7 +14,7 @@ export type SessionJwtPayload = {
 };
 
 export async function signSessionJwt(payload: SessionJwtPayload, expiresAtMs: number): Promise<string> {
-  return new SignJWT({ sid: payload.sid })
+  return new SignJWT({ sid: payload.sid, purpose: "session" })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(String(payload.sub))
     .setIssuedAt()
@@ -31,6 +31,28 @@ export async function verifySessionJwt(token: string): Promise<SessionJwtPayload
       return null;
     }
     return { sub: payload.sub, sid: payload.sid };
+  } catch {
+    return null;
+  }
+}
+
+export async function signMfaPendingJwt(userId: number): Promise<string> {
+  return new SignJWT({ purpose: "mfa_pending" })
+    .setProtectedHeader({ alg: "HS256" })
+    .setSubject(String(userId))
+    .setIssuedAt()
+    .setExpirationTime("5m")
+    .sign(getSecretKey());
+}
+
+export async function verifyMfaPendingJwt(token: string): Promise<number | null> {
+  try {
+    const { payload } = await jwtVerify(token, getSecretKey(), {
+      algorithms: ["HS256"],
+    });
+    if (payload.purpose !== "mfa_pending" || !payload.sub) return null;
+    const userId = Number(payload.sub);
+    return Number.isInteger(userId) && userId > 0 ? userId : null;
   } catch {
     return null;
   }

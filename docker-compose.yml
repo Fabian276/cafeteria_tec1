@@ -1,0 +1,60 @@
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-rootpass123}
+      MYSQL_DATABASE: ${DB_NAME:-cafeteria_tec}
+      MYSQL_USER: ${DB_USER:-cafeteria}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-cafeteria123}
+    ports:
+      - "3307:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./sql/setup.sql:/docker-entrypoint-initdb.d/01-setup.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-cafeteria_tec}
+      DB_USER: ${DB_USER:-cafeteria}
+      DB_PASSWORD: ${DB_PASSWORD:-cafeteria123}
+      JWT_SECRET: ${JWT_SECRET:-change-this-jwt-secret-in-production}
+      CSRF_SECRET: ${CSRF_SECRET:-change-this-csrf-secret-in-production}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:-change-this-aes-key-in-production}
+      ORDER_SIGNING_SECRET: ${ORDER_SIGNING_SECRET:-change-this-signing-secret-in-production}
+      OAUTH_CLIENT_ID: ${OAUTH_CLIENT_ID:-}
+      OAUTH_CLIENT_SECRET: ${OAUTH_CLIENT_SECRET:-}
+      OAUTH_STATE_SECRET: ${OAUTH_STATE_SECRET:-change-this-oauth-state-secret}
+      APP_URL: ${APP_URL:-https://localhost}
+    depends_on:
+      db:
+        condition: service_healthy
+    expose:
+      - "3000"
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./certs:/etc/nginx/certs:ro
+    depends_on:
+      - app
+
+volumes:
+  db_data:

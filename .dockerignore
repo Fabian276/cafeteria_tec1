@@ -1,0 +1,9 @@
+node_modules
+.next
+.git
+certs
+*.log
+.env*
+coverage
+test-results
+playwright-report
